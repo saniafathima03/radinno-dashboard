@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -14,6 +15,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -26,7 +35,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { getFirebaseErrorMessage } from '@/lib/authErrors';
 import { COMPANY_NAME } from '@/lib/companyConfig';
-import { subscribeUsers, updateUserAccess } from '@/services/adminService';
+import { deleteUserAccount, subscribeUsers, updateUserAccess } from '@/services/adminService';
 import type { UserProfile, UserRole, UserStatus } from '@/types/domain';
 
 export default function AdminUsersPage() {
@@ -38,6 +47,8 @@ export default function AdminUsersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [savingUid, setSavingUid] = useState<string | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [search, setSearch] = useState('');
@@ -98,6 +109,27 @@ export default function AdminUsersPage() {
     } catch (err) {
       setActionError(getFirebaseErrorMessage(err, 'Failed to update user access.'));
     } finally {
+      setSavingUid(null);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!confirmDeleteUser) return;
+    const target = confirmDeleteUser;
+    setDeletingUser(true);
+    setSavingUid(target.uid);
+    setActionError(null);
+    setActionFeedback(null);
+    try {
+      await deleteUserAccount(target);
+      setActionFeedback(
+        `Deleted ${target.name || target.username || target.contact} from the user directory and login aliases.`
+      );
+      setConfirmDeleteUser(null);
+    } catch (err) {
+      setActionError(getFirebaseErrorMessage(err, 'Failed to delete user account.'));
+    } finally {
+      setDeletingUser(false);
       setSavingUid(null);
     }
   };
@@ -300,47 +332,65 @@ export default function AdminUsersPage() {
                             </Badge>
                           </td>
                           <td className="px-3 py-2.5 text-right">
-                            {isActive ? (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isActive ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2.5 text-xs text-amber-700 hover:text-amber-800 dark:text-amber-400"
+                                  disabled={isBusy || isSelf}
+                                  onClick={() =>
+                                    void handleUpdate(
+                                      user,
+                                      { status: 'disabled' },
+                                      `Disabled ${user.name || user.contact}.`
+                                    )
+                                  }
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Ban className="h-3.5 w-3.5" />
+                                  )}
+                                  Disable
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2.5 text-xs text-emerald-700 dark:text-emerald-400"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleUpdate(
+                                      user,
+                                      { status: 'active' },
+                                      `Re-enabled ${user.name || user.contact}.`
+                                    )
+                                  }
+                                >
+                                  <UserCheck className="h-3.5 w-3.5" />
+                                  Enable
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
+                                className="h-7 border-destructive/30 px-2.5 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
                                 disabled={isBusy || isSelf}
-                                onClick={() =>
-                                  void handleUpdate(
-                                    user,
-                                    { status: 'disabled' },
-                                    `Disabled ${user.name || user.contact}.`
-                                  )
+                                title={
+                                  isSelf
+                                    ? 'You cannot delete your own active admin account'
+                                    : `Delete ${user.name || user.username}`
                                 }
+                                onClick={() => setConfirmDeleteUser(user)}
                               >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Ban className="h-3.5 w-3.5" />
-                                )}
-                                Disable
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
                               </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2.5 text-xs text-emerald-700 dark:text-emerald-400"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void handleUpdate(
-                                    user,
-                                    { status: 'active' },
-                                    `Re-enabled ${user.name || user.contact}.`
-                                  )
-                                }
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
-                                Enable
-                              </Button>
-                            )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -392,7 +442,7 @@ export default function AdminUsersPage() {
                         </Badge>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="space-y-2">
                         <Select
                           value={user.role}
                           disabled={isBusy || isSelf}
@@ -413,43 +463,56 @@ export default function AdminUsersPage() {
                           </SelectContent>
                         </Select>
 
-                        {isActive ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {isActive ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="text-amber-700 hover:text-amber-800 dark:text-amber-400"
+                              disabled={isBusy || isSelf}
+                              onClick={() =>
+                                void handleUpdate(
+                                  user,
+                                  { status: 'disabled' },
+                                  `Disabled ${user.name || user.contact}.`
+                                )
+                              }
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Disable
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="text-emerald-700 dark:text-emerald-400"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleUpdate(
+                                  user,
+                                  { status: 'active' },
+                                  `Re-enabled ${user.name || user.contact}.`
+                                )
+                              }
+                            >
+                              <UserCheck className="h-3.5 w-3.5" />
+                              Enable
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="text-destructive"
+                            className="border-destructive/30 text-destructive hover:bg-destructive hover:text-destructive-foreground"
                             disabled={isBusy || isSelf}
-                            onClick={() =>
-                              void handleUpdate(
-                                user,
-                                { status: 'disabled' },
-                                `Disabled ${user.name || user.contact}.`
-                              )
-                            }
+                            onClick={() => setConfirmDeleteUser(user)}
                           >
-                            <Ban className="h-3.5 w-3.5" />
-                            Disable
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
                           </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="text-emerald-700 dark:text-emerald-400"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void handleUpdate(
-                                user,
-                                { status: 'active' },
-                                `Re-enabled ${user.name || user.contact}.`
-                              )
-                            }
-                          >
-                            <UserCheck className="h-3.5 w-3.5" />
-                            Enable
-                          </Button>
-                        )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -459,6 +522,79 @@ export default function AdminUsersPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(confirmDeleteUser)}
+        onOpenChange={(open) => {
+          if (!open && !deletingUser) {
+            setConfirmDeleteUser(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete User Account?</DialogTitle>
+            <DialogDescription>
+              This permanently removes the user from the {COMPANY_NAME} directory and revokes portal
+              access immediately.
+            </DialogDescription>
+          </DialogHeader>
+
+          {confirmDeleteUser && (
+            <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">
+                  {confirmDeleteUser.name || 'Unnamed Operator'}
+                </span>
+                <Badge variant="outline" className="capitalize">
+                  {confirmDeleteUser.role}
+                </Badge>
+              </div>
+              {(confirmDeleteUser.username || confirmDeleteUser.contact || confirmDeleteUser.email) && (
+                <div className="space-y-0.5 font-mono text-muted-foreground">
+                  {confirmDeleteUser.username && <div>@{confirmDeleteUser.username}</div>}
+                  {(confirmDeleteUser.contact || confirmDeleteUser.email) && (
+                    <div>{confirmDeleteUser.contact || confirmDeleteUser.email}</div>
+                  )}
+                </div>
+              )}
+              <p className="pt-1 text-muted-foreground">
+                They will be removed from the directory and will no longer be able to access the
+                portal. Historical board test logs already recorded by this user remain in history.
+              </p>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingUser}
+              onClick={() => setConfirmDeleteUser(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingUser}
+              onClick={() => void handleDeleteUser()}
+            >
+              {deletingUser ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-4 w-4" />
+                  Delete User
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

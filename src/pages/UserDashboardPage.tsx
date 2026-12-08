@@ -18,7 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { getFirebaseErrorMessage } from '@/lib/authErrors';
 import { COMPANY_NAME } from '@/lib/companyConfig';
-import { formatDateTime } from '@/lib/dateUtils';
+import { formatTimestamp } from '@/lib/dateUtils';
 import { subscribeUserSubmittedTests } from '@/services/entryService';
 import { subscribeProducts } from '@/services/productService';
 import type { BoardTestRecord, Product } from '@/types/domain';
@@ -286,7 +286,7 @@ export default function UserDashboardPage() {
                         {t.productName || t.serialNumber}
                       </p>
                       <p className="truncate font-mono text-xs text-muted-foreground">
-                        {t.serialNumber} • {formatDateTime(t.testedAt.toDate())}
+                        {t.serialNumber} • {formatTimestamp(t.testedAt)}
                       </p>
                     </div>
                     <Badge variant={t.result === 'PASS' ? 'pass' : 'fail'} className="shrink-0">

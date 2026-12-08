@@ -50,6 +50,7 @@ export default function AdminLoginPage() {
 
   const signedInNonAdmin = Boolean(!loading && firebaseUser && !isAdmin);
   const isDisabledAccount = profile?.status === 'disabled';
+  const isRemovedAccount = Boolean(firebaseUser && !profile);
 
   return (
     <AuthLayout subtitle={`${COMPANY_NAME} • Administrator Portal`}>
@@ -67,22 +68,33 @@ export default function AdminLoginPage() {
         <form onSubmit={handleSubmit} noValidate>
           <CardContent className="space-y-4">
             {signedInNonAdmin && (
-              <Alert variant={isDisabledAccount ? 'destructive' : 'warning'}>
+              <Alert variant={isDisabledAccount || isRemovedAccount ? 'destructive' : 'warning'}>
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>
-                  {isDisabledAccount ? 'Account disabled' : 'Administrator privileges required'}
+                  {isRemovedAccount
+                    ? 'Account removed'
+                    : isDisabledAccount
+                      ? 'Account disabled'
+                      : 'Administrator privileges required'}
                 </AlertTitle>
                 <AlertDescription className="space-y-2">
                   <p>
-                    {isDisabledAccount
-                      ? `The signed-in account (${profile?.name || profile?.username || firebaseUser?.email}) is disabled.`
-                      : (
-                        <>
-                          You are currently signed in as{' '}
-                          <strong>{profile?.name || profile?.username || firebaseUser?.email}</strong> (role:{' '}
-                          <span className="font-mono">{profile?.role ?? 'user'}</span>). Sign in with an active administrator account below.
-                        </>
-                      )}
+                    {isRemovedAccount ? (
+                      <>
+                        The signed-in account (
+                        <strong>{firebaseUser?.email || firebaseUser?.uid}</strong>) has been removed
+                        from the {COMPANY_NAME} user directory. Sign out below to sign in with an
+                        active administrator account.
+                      </>
+                    ) : isDisabledAccount ? (
+                      `The signed-in account (${profile?.name || profile?.username || firebaseUser?.email}) is disabled.`
+                    ) : (
+                      <>
+                        You are currently signed in as{' '}
+                        <strong>{profile?.name || profile?.username || firebaseUser?.email}</strong> (role:{' '}
+                        <span className="font-mono">{profile?.role ?? 'user'}</span>). Sign in with an active administrator account below.
+                      </>
+                    )}
                   </p>
                   <Button
                     type="button"

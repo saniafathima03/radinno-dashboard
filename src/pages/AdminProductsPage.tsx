@@ -20,6 +20,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -41,6 +49,7 @@ import {
   bulkCreateProducts,
   createProduct,
   deleteProduct,
+  deleteProductsBatch,
   seedRandomDemoProducts,
   subscribeProducts,
 } from '@/services/productService';
@@ -74,6 +83,14 @@ export default function AdminProductsPage() {
   // Seed & row delete state
   const [seeding, setSeeding] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [pendingDelete, setPendingDelete] = useState<
+    | { mode: 'single'; product: Product }
+    | { mode: 'selected'; ids: string[] }
+    | { mode: 'all'; count: number }
+    | null
+  >(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [autoSeedChecked, setAutoSeedChecked] = useState(false);
 
   // Action feedback
@@ -90,6 +107,12 @@ export default function AdminProductsPage() {
     const unsub = subscribeProducts(
       (list) => {
         setProducts(list);
+        setSelectedIds((prev) => {
+          if (prev.size === 0) return prev;
+          const validIds = new Set(list.map((p) => p.id));
+          const next = new Set([...prev].filter((id) => validIds.has(id)));
+          return next.size === prev.size ? prev : next;
+        });
         setLoading(false);
       },
       (err) => {
@@ -156,6 +179,10 @@ export default function AdminProductsPage() {
       );
     });
   }, [products, search, reviewFilter]);
+
+  const allFilteredSelected =
+    filteredProducts.length > 0 && filteredProducts.every((p) => selectedIds.has(p.id));
+  const selectedCount = selectedIds.size;
 
   const handleAddProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -252,17 +279,96 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleDeleteProduct = async (product: Product) => {
-    setDeletingId(product.id);
+  const toggleSelectProduct = (productId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) {
+        next.delete(productId);
+      } else {
+        next.add(productId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const p of filteredProducts) {
+          next.delete(p.id);
+        }
+      } else {
+        for (const p of filteredProducts) {
+          next.add(p.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
     setActionError(null);
     setActionFeedback(null);
+
+    if (pendingDelete.mode === 'single') {
+      const target = pendingDelete.product;
+      setDeletingId(target.id);
+      setBulkDeleting(true);
+      try {
+        if (products.length <= 1 && typeof window !== 'undefined') {
+          window.localStorage.setItem('radinno-products-auto-seeded', 'true');
+        }
+        await deleteProduct(target.id);
+        setSelectedIds((prev) => {
+          if (!prev.has(target.id)) return prev;
+          const next = new Set(prev);
+          next.delete(target.id);
+          return next;
+        });
+        setActionFeedback(`Removed product ${target.productName} (${target.serialNumber}).`);
+        setPendingDelete(null);
+      } catch (err) {
+        setActionError(getFirebaseErrorMessage(err, 'Failed to delete product.'));
+      } finally {
+        setDeletingId(null);
+        setBulkDeleting(false);
+      }
+      return;
+    }
+
+    const idsToDelete =
+      pendingDelete.mode === 'all' ? products.map((p) => p.id) : pendingDelete.ids;
+    if (idsToDelete.length === 0) {
+      setPendingDelete(null);
+      return;
+    }
+
+    setBulkDeleting(true);
     try {
-      await deleteProduct(product.id);
-      setActionFeedback(`Removed product ${product.serialNumber}.`);
+      if (
+        (pendingDelete.mode === 'all' || idsToDelete.length >= products.length) &&
+        typeof window !== 'undefined'
+      ) {
+        window.localStorage.setItem('radinno-products-auto-seeded', 'true');
+      }
+      const deletedCount = await deleteProductsBatch(idsToDelete);
+      setSelectedIds((prev) => {
+        const deletedSet = new Set(idsToDelete);
+        const next = new Set([...prev].filter((id) => !deletedSet.has(id)));
+        return next;
+      });
+      setActionFeedback(
+        pendingDelete.mode === 'all'
+          ? `Deleted all ${deletedCount} listed products.`
+          : `Deleted ${deletedCount} selected product${deletedCount === 1 ? '' : 's'}.`
+      );
+      setPendingDelete(null);
     } catch (err) {
-      setActionError(getFirebaseErrorMessage(err, 'Failed to delete product.'));
+      setActionError(getFirebaseErrorMessage(err, 'Failed to delete products.'));
     } finally {
-      setDeletingId(null);
+      setBulkDeleting(false);
     }
   };
 
@@ -290,7 +396,7 @@ export default function AdminProductsPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={seeding}
+            disabled={seeding || bulkDeleting || uploadingBulk}
             onClick={() => void handleSeedDemoProducts(20)}
           >
             <Sparkles className="h-4 w-4" />
@@ -300,7 +406,7 @@ export default function AdminProductsPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={seeding}
+            disabled={seeding || bulkDeleting || uploadingBulk}
             onClick={() => void handleSeedDemoProducts(50)}
           >
             {seeding ? (
@@ -633,14 +739,53 @@ export default function AdminProductsPage() {
 
       {/* Product List */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Package className="h-4 w-4 text-primary" />
-            All Listed Products ({filteredProducts.length})
-          </CardTitle>
-          <CardDescription>
-            Tracks how many operators have reviewed each product in real time.
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Package className="h-4 w-4 text-primary" />
+              All Listed Products ({filteredProducts.length})
+            </CardTitle>
+            <CardDescription>
+              Tracks how many operators have reviewed each product in real time.
+            </CardDescription>
+          </div>
+          {products.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={bulkDeleting || seeding || uploadingBulk}
+                  onClick={() =>
+                    setPendingDelete({
+                      mode: 'selected',
+                      ids: Array.from(selectedIds),
+                    })
+                  }
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Selected ({selectedCount})
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-destructive/30 text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                disabled={bulkDeleting || seeding || uploadingBulk}
+                onClick={() =>
+                  setPendingDelete({
+                    mode: 'all',
+                    count: products.length,
+                  })
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete All
+              </Button>
+            </div>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-4">
@@ -714,6 +859,15 @@ export default function AdminProductsPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
                     <tr>
+                      <th className="w-10 px-3 py-2.5">
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
+                          onChange={toggleSelectAllFiltered}
+                          aria-label="Select all visible products"
+                          className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                        />
+                      </th>
                       <th className="px-3 py-2.5 font-medium">Product Name</th>
                       <th className="px-3 py-2.5 font-medium">Serial / QR</th>
                       <th className="px-3 py-2.5 font-medium">Batch</th>
@@ -726,7 +880,23 @@ export default function AdminProductsPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {filteredProducts.map((product) => (
-                      <tr key={product.id} className="hover:bg-secondary/30">
+                      <tr
+                        key={product.id}
+                        className={
+                          selectedIds.has(product.id)
+                            ? 'bg-primary/5 hover:bg-primary/10'
+                            : 'hover:bg-secondary/30'
+                        }
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(product.id)}
+                            onChange={() => toggleSelectProduct(product.id)}
+                            aria-label={`Select ${product.serialNumber}`}
+                            className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                          />
+                        </td>
                         <td className="px-3 py-2.5">
                           <div className="font-medium text-foreground">{product.productName}</div>
                           {product.notes && (
@@ -780,17 +950,18 @@ export default function AdminProductsPage() {
                             <Button
                               type="button"
                               size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                              disabled={deletingId === product.id}
+                              variant="outline"
+                              className="h-7 border-destructive/30 px-2 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                              disabled={deletingId === product.id || bulkDeleting || seeding || uploadingBulk}
                               aria-label={`Delete ${product.serialNumber}`}
-                              onClick={() => void handleDeleteProduct(product)}
+                              onClick={() => setPendingDelete({ mode: 'single', product })}
                             >
                               {deletingId === product.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : (
                                 <Trash2 className="h-3.5 w-3.5" />
                               )}
+                              Delete
                             </Button>
                           </div>
                         </td>
@@ -801,17 +972,45 @@ export default function AdminProductsPage() {
               </div>
 
               <div className="space-y-3 md:hidden">
+                <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs">
+                  <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAllFiltered}
+                      className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                    />
+                    Select all shown ({filteredProducts.length})
+                  </label>
+                  {selectedCount > 0 && (
+                    <span className="text-muted-foreground">{selectedCount} selected</span>
+                  )}
+                </div>
+
                 {filteredProducts.map((product) => (
                   <div
                     key={product.id}
-                    className="space-y-2 rounded-lg border border-border bg-card p-3.5"
+                    className={`space-y-2 rounded-lg border p-3.5 ${
+                      selectedIds.has(product.id)
+                        ? 'border-primary/40 bg-primary/5'
+                        : 'border-border bg-card'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold">{product.productName}</p>
-                        <p className="truncate font-mono text-xs text-muted-foreground">
-                          {product.serialNumber}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(product.id)}
+                          onChange={() => toggleSelectProduct(product.id)}
+                          aria-label={`Select ${product.serialNumber}`}
+                          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">{product.productName}</p>
+                          <p className="truncate font-mono text-xs text-muted-foreground">
+                            {product.serialNumber}
+                          </p>
+                        </div>
                       </div>
                       {renderUsersReviewedBadge(product.reviewedUserCount)}
                     </div>
@@ -845,12 +1044,17 @@ export default function AdminProductsPage() {
                         <Button
                           type="button"
                           size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                          disabled={deletingId === product.id}
-                          onClick={() => void handleDeleteProduct(product)}
+                          variant="outline"
+                          className="h-7 border-destructive/30 px-2 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                          disabled={deletingId === product.id || bulkDeleting || seeding || uploadingBulk}
+                          onClick={() => setPendingDelete({ mode: 'single', product })}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          {deletingId === product.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          Delete
                         </Button>
                       </div>
                     </div>
@@ -861,6 +1065,92 @@ export default function AdminProductsPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !bulkDeleting) {
+            setPendingDelete(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {pendingDelete?.mode === 'all'
+                ? 'Delete All Listed Products?'
+                : pendingDelete?.mode === 'selected'
+                  ? `Delete ${pendingDelete.ids.length} Selected Product${pendingDelete.ids.length === 1 ? '' : 's'}?`
+                  : 'Delete Product?'}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingDelete?.mode === 'all'
+                ? `This permanently removes all ${pendingDelete.count} products from the catalog. Operators will no longer see them for review.`
+                : pendingDelete?.mode === 'selected'
+                  ? `This permanently removes ${pendingDelete.ids.length} selected product${pendingDelete.ids.length === 1 ? '' : 's'} from the catalog.`
+                  : 'This permanently removes the selected product from the catalog. Operators will no longer see it for review.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {pendingDelete?.mode === 'single' && (
+            <div className="space-y-1 rounded-lg border border-border bg-secondary/40 p-3 text-xs">
+              <div className="text-sm font-semibold text-foreground">
+                {pendingDelete.product.productName}
+              </div>
+              <div className="font-mono text-muted-foreground">
+                Serial: {pendingDelete.product.serialNumber}
+              </div>
+              {pendingDelete.product.qrCode && (
+                <div className="font-mono text-muted-foreground">
+                  QR: {pendingDelete.product.qrCode}
+                </div>
+              )}
+              {pendingDelete.product.batchNumber && (
+                <div className="font-mono text-muted-foreground">
+                  Batch: {pendingDelete.product.batchNumber}
+                </div>
+              )}
+            </div>
+          )}
+
+          <p className="text-xs text-muted-foreground">
+            Existing board inspection records already logged in history remain intact.
+          </p>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={bulkDeleting}
+              onClick={() => setPendingDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={bulkDeleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {bulkDeleting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-4 w-4" />
+                  {pendingDelete?.mode === 'all'
+                    ? 'Delete All'
+                    : pendingDelete?.mode === 'selected'
+                      ? `Delete (${pendingDelete.ids.length})`
+                      : 'Delete Product'}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

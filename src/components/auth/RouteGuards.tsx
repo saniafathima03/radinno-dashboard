@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
-import { AlertCircle, Ban, LogOut, RefreshCw } from 'lucide-react';
+import { AlertCircle, Ban, LogOut, RefreshCw, UserX } from 'lucide-react';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { PageSkeleton } from '@/components/layout/PageSkeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -17,13 +17,13 @@ function FullScreenLoading() {
 }
 
 export function UserPublicOnlyRoute({ children }: { children: ReactNode }) {
-  const { firebaseUser, loading } = useAuth();
+  const { firebaseUser, profile, loading } = useAuth();
 
   if (loading) {
     return <FullScreenLoading />;
   }
 
-  if (firebaseUser) {
+  if (firebaseUser && profile) {
     return <Navigate to="/" replace />;
   }
 
@@ -31,7 +31,8 @@ export function UserPublicOnlyRoute({ children }: { children: ReactNode }) {
 }
 
 export function UserPortalRoute({ children }: { children: ReactNode }) {
-  const { firebaseUser, isDisabled, profileError, loading, signOut, retryProfileListener } = useAuth();
+  const { firebaseUser, profile, isDisabled, profileError, loading, signOut, retryProfileListener } =
+    useAuth();
 
   if (loading) {
     return <FullScreenLoading />;
@@ -60,6 +61,39 @@ export function UserPortalRoute({ children }: { children: ReactNode }) {
             <Button type="button" variant="outline" className="flex-1" onClick={retryProfileListener}>
               <RefreshCw className="h-4 w-4" />
               Retry
+            </Button>
+            <Button type="button" variant="ghost" className="flex-1" onClick={() => void signOut()}>
+              <LogOut className="h-4 w-4" />
+              Sign Out
+            </Button>
+          </CardFooter>
+        </Card>
+      </AuthLayout>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <AuthLayout>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              <UserX className="h-5 w-5" />
+              Account Removed
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Alert variant="destructive">
+              <AlertTitle>Profile not found</AlertTitle>
+              <AlertDescription>
+                This operator account has been removed by an administrator or has no active profile record.
+              </AlertDescription>
+            </Alert>
+          </CardContent>
+          <CardFooter className="flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" onClick={retryProfileListener}>
+              <RefreshCw className="h-4 w-4" />
+              Refresh
             </Button>
             <Button type="button" variant="ghost" className="flex-1" onClick={() => void signOut()}>
               <LogOut className="h-4 w-4" />

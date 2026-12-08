@@ -89,3 +89,17 @@ export function formatDateTime(date: Date): string {
     second: '2-digit',
   }).format(date);
 }
+
+export function formatTimestamp(
+  value?: { toDate?: () => Date } | null,
+  fallback = 'Just now'
+): string {
+  if (!value || typeof value.toDate !== 'function') {
+    return fallback;
+  }
+  const date = value.toDate();
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    return fallback;
+  }
+  return formatDateTime(date);
+}

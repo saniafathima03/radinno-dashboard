@@ -24,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useCompany } from '@/contexts/CompanyContext';
 import { getFirebaseErrorMessage } from '@/lib/authErrors';
 import { exportTestRecordsToCsv } from '@/lib/csvExport';
-import { formatDateTime } from '@/lib/dateUtils';
+import { formatTimestamp } from '@/lib/dateUtils';
 import { cn } from '@/lib/utils';
 import { getStationsForCompany } from '@/services/companyService';
 import { subscribeBoardHistory } from '@/services/dashboardService';
@@ -33,7 +33,14 @@ import type { BoardTestRecord, Station } from '@/types/domain';
 export default function BoardDetailPage() {
   const { serialNumber: rawSerial } = useParams<{ serialNumber: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const serialNumber = rawSerial ? decodeURIComponent(rawSerial) : '';
+  const serialNumber = (() => {
+    if (!rawSerial) return '';
+    try {
+      return decodeURIComponent(rawSerial);
+    } catch {
+      return rawSerial;
+    }
+  })();
   const selectedTestId = searchParams.get('testId') ?? '';
 
   const { activeCompanyId, activeCompanyName, setLiveConnected } = useCompany();
@@ -216,7 +223,7 @@ export default function BoardDetailPage() {
                 </div>
                 <CardDescription>
                   QR: <span className="font-mono">{activeRecord.qrCode}</span> • Tested{' '}
-                  {formatDateTime(activeRecord.testedAt.toDate())}
+                  {formatTimestamp(activeRecord.testedAt)}
                 </CardDescription>
               </div>
               <div className="text-xs text-muted-foreground">
@@ -343,7 +350,7 @@ export default function BoardDetailPage() {
                 )}
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Tested At</span>
-                  <span className="text-right">{formatDateTime(activeRecord.testedAt.toDate())}</span>
+                  <span className="text-right">{formatTimestamp(activeRecord.testedAt)}</span>
                 </div>
               </CardContent>
             </Card>
@@ -378,7 +385,7 @@ export default function BoardDetailPage() {
                         <div className="flex items-center gap-2">
                           <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                           <span className="text-xs font-medium">
-                            {formatDateTime(item.testedAt.toDate())}
+                            {formatTimestamp(item.testedAt)}
                           </span>
                           <Badge variant="outline" className="text-[10px]">
                             {item.boardStatus}

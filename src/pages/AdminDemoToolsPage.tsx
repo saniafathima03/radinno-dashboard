@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/select';
 import { getFirebaseErrorMessage } from '@/lib/authErrors';
 import { COMPANY_ID, COMPANY_NAME } from '@/lib/companyConfig';
-import { formatDateTime } from '@/lib/dateUtils';
+import { formatTimestamp } from '@/lib/dateUtils';
 import {
   generateDemoData,
   simulateLiveTest,
@@ -290,7 +290,7 @@ export default function AdminDemoToolsPage() {
                     <span>{lastSimulatedTest.displayCheck}</span>
                   </div>
                   <div className="col-span-2 text-muted-foreground">
-                    Tested at {formatDateTime(lastSimulatedTest.testedAt.toDate())}
+                    Tested at {formatTimestamp(lastSimulatedTest.testedAt)}
                   </div>
                 </div>
               </div>

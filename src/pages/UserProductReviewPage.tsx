@@ -30,7 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { getFirebaseErrorMessage } from '@/lib/authErrors';
 import { COMPANY_ID, COMPANY_NAME } from '@/lib/companyConfig';
-import { formatDateTime } from '@/lib/dateUtils';
+import { formatTimestamp } from '@/lib/dateUtils';
 import { cn } from '@/lib/utils';
 import { getStationsForCompany } from '@/services/companyService';
 import { subscribeUserSubmittedTests } from '@/services/entryService';
@@ -48,7 +48,14 @@ const DISPLAY_OPTIONS = [
 
 export default function UserProductReviewPage() {
   const { productId: rawId } = useParams<{ productId: string }>();
-  const productId = rawId ? decodeURIComponent(rawId) : '';
+  const productId = (() => {
+    if (!rawId) return '';
+    try {
+      return decodeURIComponent(rawId);
+    } catch {
+      return rawId;
+    }
+  })();
   const { firebaseUser, profile } = useAuth();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -77,6 +84,10 @@ export default function UserProductReviewPage() {
   const [submittedResult, setSubmittedResult] = useState<TestResult | null>(null);
 
   useEffect(() => {
+    setSubmittedResult(null);
+    setSubmitError(null);
+    setComment('');
+
     if (!productId) {
       setLoading(false);
       return;
@@ -579,7 +590,7 @@ export default function UserProductReviewPage() {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-muted-foreground">
-                            {formatDateTime(rev.testedAt.toDate())}
+                            {formatTimestamp(rev.testedAt)}
                           </span>
                           <Badge variant={rev.result === 'PASS' ? 'pass' : 'fail'}>
                             {rev.result}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -283,12 +283,17 @@ export default function UserReviewListPage() {
                           <td className="px-3 py-2.5">{renderMyStatusBadge(product)}</td>
                           <td className="px-3 py-2.5 text-right">
                             <Button
-                              type="button"
+                              asChild
                               size="sm"
                               variant="outline"
                               className="h-7 px-2.5 text-xs"
                             >
-                              {reviewed ? 'Review Again' : 'Review'}
+                              <Link
+                                to={`/review/${encodeURIComponent(product.id)}`}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {reviewed ? 'Review Again' : 'Review'}
+                              </Link>
                             </Button>
                           </td>
                         </tr>

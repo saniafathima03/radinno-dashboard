@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatDateTime } from '@/lib/dateUtils';
+import { formatTimestamp } from '@/lib/dateUtils';
 import type { BoardTestRecord } from '@/types/domain';
 
 type SortField =
@@ -137,7 +137,7 @@ export function TestRecordsTable({
 
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, productFilter, hwFilter, fwFilter, statusFilter, resultFilter, records]);
+  }, [searchTerm, productFilter, hwFilter, fwFilter, statusFilter, resultFilter]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -445,7 +445,7 @@ export function TestRecordsTable({
                       }
                     >
                       <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                        {formatDateTime(record.testedAt.toDate())}
+                        {formatTimestamp(record.testedAt)}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5 font-mono font-medium text-foreground">
@@ -562,7 +562,7 @@ export function TestRecordsTable({
                   </div>
 
                   <p className="mt-2 text-[11px] text-muted-foreground">
-                    {formatDateTime(record.testedAt.toDate())}
+                    {formatTimestamp(record.testedAt)}
                   </p>
                 </button>
               ))}

@@ -17,6 +17,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'radinno-rules-test';
@@ -79,6 +80,11 @@ beforeEach(async () => {
     });
 
     await setDoc(doc(db, 'authLookup', 'u_op1'), {
+      uid: 'op-1',
+      authEmail: 'op1@users.radinno.local',
+    });
+
+    await setDoc(doc(db, 'authLookup', 'c_5551112222'), {
       uid: 'op-1',
       authEmail: 'op1@users.radinno.local',
     });
@@ -232,6 +238,8 @@ test('active operators can read products, update review fields, and submit tests
   await assertFails(getDoc(doc(db, 'companies', 'radinno-labs', 'tests', 'test-op2')));
   await assertFails(getDocs(collection(db, 'companies', 'radinno-labs', 'tests')));
   await assertFails(updateDoc(doc(db, 'users', 'op-1'), { role: 'admin' }));
+  await assertFails(deleteDoc(doc(db, 'users', 'op-1')));
+  await assertFails(deleteDoc(doc(db, 'authLookup', 'u_op1')));
   await assertFails(updateDoc(doc(db, 'stations', 'radinno-station-1'), { status: 'disabled' }));
 });
 
@@ -256,4 +264,10 @@ test('active admin can manage products, read all tests/users/stations, and write
   await assertSucceeds(getDocs(collection(db, 'users')));
   await assertSucceeds(updateDoc(doc(db, 'users', 'op-1'), { status: 'disabled' }));
   await assertSucceeds(updateDoc(doc(db, 'stations', 'radinno-station-1'), { status: 'disabled' }));
+
+  const deleteUserBatch = writeBatch(db);
+  deleteUserBatch.delete(doc(db, 'users', 'op-1'));
+  deleteUserBatch.delete(doc(db, 'authLookup', 'u_op1'));
+  deleteUserBatch.delete(doc(db, 'authLookup', 'c_5551112222'));
+  await assertSucceeds(deleteUserBatch.commit());
 });

@@ -172,6 +172,18 @@ export async function deleteProduct(productId: string): Promise<void> {
   await deleteDoc(doc(db, 'companies', COMPANY_ID, 'products', productId));
 }
 
+export async function deleteProductsBatch(productIds: string[]): Promise<number> {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < productIds.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const id of productIds.slice(i, i + CHUNK_SIZE)) {
+      batch.delete(doc(db, 'companies', COMPANY_ID, 'products', id));
+    }
+    await batch.commit();
+  }
+  return productIds.length;
+}
+
 const PRODUCT_MODELS = [
   'Radinno Ctrl-48V Pro',
   'Radinno Drive-72V Max',
@@ -202,41 +214,47 @@ function pickRandomItem<T>(items: readonly T[]): T {
 export async function seedRandomDemoProducts(count = 50): Promise<number> {
   const year = new Date().getFullYear();
   const runTag = String(Date.now()).slice(-4);
-  const batch = writeBatch(db);
+  const CHUNK_SIZE = 400;
 
-  for (let i = 0; i < count; i += 1) {
-    const seq = String(i + 1).padStart(3, '0');
-    const serialNumber = `RL-PRD-${year}-${runTag}${seq}`;
-    const qrCode = `QR-${COMPANY_PREFIX}-${year}-${runTag}${seq}`;
-    const roll = Math.random();
-    const boardStatus: BoardStatus =
-      roll < 0.78 ? 'Production' : roll < 0.9 ? 'Prototype' : 'Rework';
+  for (let start = 0; start < count; start += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const end = Math.min(count, start + CHUNK_SIZE);
 
-    const ref = doc(collection(db, 'companies', COMPANY_ID, 'products'));
-    batch.set(ref, {
-      productName: pickRandomItem(PRODUCT_MODELS),
-      serialNumber,
-      qrCode,
-      batchNumber: pickRandomItem(BATCH_CODES),
-      hwVersion: pickRandomItem(HW_LIST),
-      fwVersion: pickRandomItem(FW_LIST),
-      boardStatus,
-      notes: pickRandomItem(SAMPLE_NOTES),
-      reviewStatus: 'pending' as ProductReviewStatus,
-      reviewedByUids: [],
-      reviewedUserCount: 0,
-      passCount: 0,
-      failCount: 0,
-      lastTestedAt: null,
-      lastTestedByUid: null,
-      lastTestedByName: null,
-      lastTestId: null,
-      companyId: COMPANY_ID,
-      createdAt: serverTimestamp(),
-    });
+    for (let i = start; i < end; i += 1) {
+      const seq = String(i + 1).padStart(3, '0');
+      const serialNumber = `RL-PRD-${year}-${runTag}${seq}`;
+      const qrCode = `QR-${COMPANY_PREFIX}-${year}-${runTag}${seq}`;
+      const roll = Math.random();
+      const boardStatus: BoardStatus =
+        roll < 0.78 ? 'Production' : roll < 0.9 ? 'Prototype' : 'Rework';
+
+      const ref = doc(collection(db, 'companies', COMPANY_ID, 'products'));
+      batch.set(ref, {
+        productName: pickRandomItem(PRODUCT_MODELS),
+        serialNumber,
+        qrCode,
+        batchNumber: pickRandomItem(BATCH_CODES),
+        hwVersion: pickRandomItem(HW_LIST),
+        fwVersion: pickRandomItem(FW_LIST),
+        boardStatus,
+        notes: pickRandomItem(SAMPLE_NOTES),
+        reviewStatus: 'pending' as ProductReviewStatus,
+        reviewedByUids: [],
+        reviewedUserCount: 0,
+        passCount: 0,
+        failCount: 0,
+        lastTestedAt: null,
+        lastTestedByUid: null,
+        lastTestedByName: null,
+        lastTestId: null,
+        companyId: COMPANY_ID,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
   }
 
-  await batch.commit();
   return count;
 }
 
@@ -299,6 +317,10 @@ export async function submitProductReview(
       transaction.get(statRef),
       transaction.get(productRef),
     ]);
+    if (!productSnap.exists()) {
+      throw new Error('This product was removed by an administrator and can no longer be reviewed.');
+    }
+
     const currentStat = statSnap.exists() ? (statSnap.data() as DailyStat) : undefined;
     const nextStat = applyTestToDailyStat(currentStat, {
       date: dateKey,
