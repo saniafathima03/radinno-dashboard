@@ -1,0 +1,111 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function userProfile() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveUser() {
+      return hasUserProfile() && userProfile().status == 'active';
+    }
+
+    function isActiveAdmin() {
+      return isActiveUser() && userProfile().role == 'admin';
+    }
+
+    function isActiveOperator() {
+      return isActiveUser() && (userProfile().role == 'user' || userProfile().role == 'admin');
+    }
+
+    // Username / phone / email alias lookup for login resolution (single-doc get only; listing forbidden)
+    match /authLookup/{aliasKey} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.authEmail is string;
+      allow update, delete: if isActiveAdmin();
+    }
+
+    // Users collection:
+    // - Users can read only their own profile doc
+    // - Self-registration creates own operator doc locked to role=='user', status=='active', companyId=='radinno-labs'
+    // - Only active admins can list all users or modify roles/status
+    match /users/{uid} {
+      allow get: if (isSignedIn() && request.auth.uid == uid) || isActiveAdmin();
+      allow list: if isActiveAdmin();
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'user'
+        && request.resource.data.status == 'active'
+        && request.resource.data.companyId == 'radinno-labs';
+      allow update, delete: if isActiveAdmin();
+    }
+
+    // Single-company scope: Radinno Labs ('radinno-labs')
+    match /companies/{companyId} {
+      allow read: if isActiveAdmin() || (isActiveOperator() && companyId == 'radinno-labs');
+      allow write: if isActiveAdmin();
+
+      // Products listed by Admin for operator review
+      match /products/{productId} {
+        allow read: if isActiveAdmin() || (isActiveOperator() && companyId == 'radinno-labs');
+        allow create, delete: if isActiveAdmin();
+        allow update: if isActiveAdmin()
+          || (isActiveOperator()
+              && companyId == 'radinno-labs'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'reviewStatus',
+                'reviewedByUids',
+                'reviewedUserCount',
+                'passCount',
+                'failCount',
+                'lastTestedAt',
+                'lastTestedByUid',
+                'lastTestedByName',
+                'lastTestId'
+              ])
+              && request.resource.data.lastTestedByUid == request.auth.uid
+              && (request.resource.data.reviewStatus == 'PASS' || request.resource.data.reviewStatus == 'FAIL'));
+      }
+
+      match /tests/{testId} {
+        allow read: if isActiveAdmin()
+          || (isActiveOperator()
+              && companyId == 'radinno-labs'
+              && resource.data.enteredByUid == request.auth.uid);
+        allow create: if isActiveAdmin()
+          || (isActiveOperator()
+              && companyId == 'radinno-labs'
+              && request.resource.data.companyId == 'radinno-labs'
+              && request.resource.data.enteredByUid == request.auth.uid);
+        allow update, delete: if isActiveAdmin();
+      }
+
+      match /stats/{dateKey} {
+        allow read, write: if isActiveAdmin()
+          || (isActiveOperator() && companyId == 'radinno-labs');
+      }
+    }
+
+    // Test stations (Radinno Labs):
+    match /stations/{stationId} {
+      allow read: if isActiveAdmin()
+        || (isActiveOperator() && resource.data.companyId == 'radinno-labs');
+      allow write: if isActiveAdmin();
+    }
+  }
+}
